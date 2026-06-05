@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Communications Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            charcoal: '#1a1d23',
+            slate: { 850: '#1e2330', 900: '#151820', 950: '#0d0f14' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink::after {
+      content: '▋';
+      animation: blink 1s step-end infinite;
+      color: #22d3ee;
+      margin-left: 2px;
+    }
+    .tooltip-tag {
+      position: relative;
+      cursor: help;
+      border-bottom: 1px dashed #22d3ee;
+      color: #22d3ee;
+    }
+    .tooltip-tag .tooltip-text {
+      visibility: hidden;
+      opacity: 0;
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #e2e8f0;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      line-height: 1.4;
+      width: 220px;
+      z-index: 50;
+      border: 1px solid #334155;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      transition: opacity 0.2s, visibility 0.2s;
+      pointer-events: none;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-weight: 400;
+    }
+    .tooltip-tag:hover .tooltip-text {
+      visibility: visible;
+      opacity: 1;
+    }
+    .terminal-line { opacity: 0; transition: opacity 0.15s; }
+    .terminal-line.visible { opacity: 1; }
+    .agent-instigator { color: #c084fc; }
+    .agent-haiku      { color: #22d3ee; }
+    .agent-dept-green { color: #34d399; }
+    .agent-dept-amber { color: #fbbf24; }
+    .agent-system     { color: #a78bfa; }
+    .log-system-ingest .terminal-prefix,
+    .log-handoff .terminal-prefix,
+    .log-security-check .terminal-prefix { font-weight: 700; }
+    .log-system-ingest,
+    .log-handoff,
+    .log-security-check { letter-spacing: 0.01em; }
+    .log-function-call { opacity: 0.8; font-style: italic; }
+    .log-function-call .terminal-prefix { font-style: normal; opacity: 1; color: inherit; }
+    .log-function-call-text { color: #94a3b8; }
+    .log-delegation { opacity: 0.95; }
+    .halt-keyword { color: #fbbf24; font-weight: 700; }
+    #pos-card { transition: opacity 0.8s ease-in; }
+    #xml-output { transition: opacity 0.4s ease-in; }
+    #external-toast { transition: opacity 0.3s ease, transform 0.3s ease; }
+    #external-toast.show {
+      opacity: 1 !important;
+      transform: translateY(0) !important;
+      pointer-events: auto;
+    }
+    .agent-status-banner {
+      background: linear-gradient(180deg, rgba(30, 35, 48, 0.95) 0%, rgba(21, 24, 32, 0.9) 100%);
+      border-bottom: 1px solid #1e293b;
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e2330; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen font-sans">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-charcoal/80 backdrop-blur-sm sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 flex items-center justify-center">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+          </svg>
+        </div>
+        <h1 class="text-xl font-semibold tracking-tight text-white">Communications Hub</h1>
+      </div>
+      <div class="flex items-center gap-3">
+        <!-- Demo / Live mode toggle -->
+        <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg p-1">
+          <button id="mode-demo" class="px-3 py-1 text-xs font-semibold rounded-md transition-all duration-200 bg-slate-700 text-white">DEMO</button>
+          <button id="mode-live" class="px-3 py-1 text-xs font-semibold rounded-md transition-all duration-200 text-slate-400 hover:text-slate-300 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 hidden" id="live-dot"></span>
+            LIVE
+          </button>
+        </div>
+        <button id="reset-btn" class="px-4 py-2 text-sm font-medium rounded-lg border border-slate-700 bg-slate-850 text-slate-300 hover:bg-slate-800 hover:text-white hover:border-cyan-700 transition-all duration-200 flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Reset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Agent Status Banner -->
+  <div class="agent-status-banner">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
+      <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-400">
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Front Office Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Housekeeping Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Food &amp; Beverage Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Sales/Market Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Finance Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Risk/Security Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>Maintenance Agent</span>
+        <span class="inline-flex items-center gap-1.5"><span class="status-dot animate-pulse"></span>HR Agent</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Grid -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+      <!-- Column 1: Sonnet/Opus Instigator Input -->
+      <section class="bg-slate-850 rounded-xl border border-slate-800 flex flex-col">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h2 class="text-sm font-semibold text-cyan-400 uppercase tracking-wider">Sonnet/Opus Instigator Input</h2>
+          <p class="text-xs text-slate-500 mt-1">Transform raw operational input into structured prompts</p>
+        </div>
+        <div class="p-5 flex flex-col gap-4 flex-1">
+          <div class="flex flex-col gap-2">
+            <button id="external-btn" class="self-start px-3 py-1.5 text-xs font-medium rounded-md border border-violet-700/60 bg-violet-950/40 text-violet-300 hover:bg-violet-900/50 hover:text-violet-200 hover:border-violet-600 transition-all duration-200 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+              </svg>
+              Simulate External 'Claude CoWork' Agent Event
+            </button>
+            <div id="external-badge" class="hidden">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-violet-950/60 border border-violet-700/50 text-violet-300">
+                <span class="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse"></span>
+                [EXTERNAL] CoWork Agent → Hub Skill payload received
+              </span>
+            </div>
+          </div>
+          <div>
+            <label for="raw-input" class="text-xs font-medium text-slate-400 uppercase tracking-wide">Raw Operational Input</label>
+            <textarea id="raw-input" rows="6" class="mt-2 w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-transparent resize-none">omg guys the restaurant is literally empty rn 😭 its 5pm on a wednesday and covers are down like 40%??? we need to do something FAST can we like blast a promo or literally anything to get people down here from their rooms asap?? max discount 20% tho or finance will kill me. only target current guests.</textarea>
+          </div>
+          <button id="generate-btn" class="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-cyan-600 to-emerald-600 text-white text-sm font-semibold hover:from-cyan-500 hover:to-emerald-500 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+            <span id="generate-btn-text">Generate Optimized Prompt</span>
+            <svg id="generate-spinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+          </button>
+          <div id="xml-output" class="hidden opacity-0">
+            <label class="text-xs font-medium text-slate-400 uppercase tracking-wide">Engineered Prompt (XML)</label>
+            <pre id="xml-block" class="mt-2 w-full bg-slate-950 border border-slate-700 rounded-lg p-4 text-xs font-mono text-emerald-300 overflow-x-auto leading-relaxed max-h-72 overflow-y-auto"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 2: Haiku Hub Monitor -->
+      <section class="bg-slate-850 rounded-xl border border-slate-800 flex flex-col">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h2 class="text-sm font-semibold text-emerald-400 uppercase tracking-wider">Haiku Hub Monitor</h2>
+          <p class="text-xs text-slate-500 mt-1">Instigator → Haiku Moderator → Departmental Agents</p>
+        </div>
+        <div class="p-5 flex-1 flex flex-col min-h-[420px]">
+          <div id="terminal" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-4 font-mono text-xs overflow-y-auto cursor-blink">
+            <div id="terminal-content" class="space-y-1.5"></div>
+          </div>
+          <div class="mt-3 flex items-center gap-2 text-xs text-slate-600">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span id="terminal-status">Awaiting prompt generation...</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 3: Output Resolution -->
+      <section class="bg-slate-850 rounded-xl border border-slate-800 flex flex-col">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h2 class="text-sm font-semibold text-cyan-400 uppercase tracking-wider">Output Resolution</h2>
+          <p id="output-subtitle" class="text-xs text-slate-500 mt-1">Awaiting orchestration path...</p>
+        </div>
+        <div class="p-5 flex-1 flex flex-col">
+          <div id="pos-card" class="opacity-0 hidden flex-1 flex flex-col gap-4">
+            <div class="bg-slate-900 border border-emerald-800/50 rounded-lg p-4">
+              <div class="flex items-center gap-2 mb-3">
+                <span id="pos-icon" class="text-lg">✅</span>
+                <span id="pos-title" class="text-sm font-semibold text-emerald-400">POS System Updated. Promotion Active.</span>
+              </div>
+              <div class="space-y-3 text-sm">
+                <div class="flex gap-2">
+                  <span id="pos-field1-label" class="text-slate-500 shrink-0 w-20">Target:</span>
+                  <span id="pos-field1-value" class="text-slate-300">14 In-House VIPs (Push Notifications Sent)</span>
+                </div>
+                <div class="flex gap-2">
+                  <span id="pos-field2-label" class="text-slate-500 shrink-0 w-20">Ad Copy:</span>
+                  <span id="pos-field2-value" class="text-slate-300 italic">"Flash Offer: Show this notification for 20% off your entire check at the F&amp;B Lounge tonight. Valid until 7:30 PM."</span>
+                </div>
+                <div class="flex gap-2">
+                  <span id="pos-roi-label" class="text-slate-500 shrink-0 w-20">Projected ROI:</span>
+                  <span id="pos-roi-value" class="text-emerald-400 font-medium">+$1,200 Revenue | +25% Cover Increase</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <label class="text-xs font-medium text-slate-400 uppercase tracking-wide">JSON Payload</label>
+              <pre id="json-payload" class="mt-2 w-full bg-slate-950 border border-slate-700 rounded-lg p-4 text-xs font-mono text-cyan-300 overflow-x-auto leading-relaxed"></pre>
+            </div>
+          </div>
+          <div id="pos-placeholder" class="flex-1 flex items-center justify-center text-slate-600 text-sm">
+            <div class="text-center">
+              <svg class="w-12 h-12 mx-auto mb-3 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+              </svg>
+              <p>Awaiting orchestration completion...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-800 mt-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
+      <span class="text-xs text-slate-600">Accenture Showcase — Enterprise AI Orchestration</span>
+      <span id="footer-model-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-850 border border-slate-700 text-slate-400">Claude 4 Family Routing</span>
+    </div>
+  </footer>
+
+  <!-- External Integration Toast -->
+  <div id="external-toast" class="fixed bottom-6 right-6 z-50 opacity-0 translate-y-2 pointer-events-none">
+    <div class="px-4 py-3 rounded-lg bg-violet-950 border border-violet-700/60 shadow-lg shadow-black/40 text-sm text-violet-200 flex items-center gap-2">
+      <svg class="w-4 h-4 text-violet-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+      </svg>
+      <span>[EXTERNAL] CoWork Agent → Hub Skill payload received</span>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       state — shared application state and lifecycle management
+       ============================================================ */
+    const state = {
+      isRunning: false,
+      liveMode: false,
+      abortController: null,
+      timerIds: [],
+      activePath: null,
+      currentScenario: null,
+      defaultInput: 'omg guys the restaurant is literally empty rn 😭 its 5pm on a wednesday and covers are down like 40%??? we need to do something FAST can we like blast a promo or literally anything to get people down here from their rooms asap?? max discount 20% tho or finance will kill me. only target current guests.',
+      coworkInput: 'CoWork Agent needs to coordinate staff scheduling for a large event booking next week',
+      tagTooltips: {
+        system: 'Defines the AI agent\'s role, expertise, and primary objective for the orchestration task.',
+        context: 'Provides situational awareness — time, problem scope, and operational constraints.',
+        instructions: 'Step-by-step directives the agent must execute, including inter-agent coordination.',
+        output_format: 'Specifies the exact structure of the deliverable to ensure downstream system compatibility.'
+      }
+    };
+
+    function getScenario() {
+      return state.currentScenario;
+    }
+
+    function addTimer(id) {
+      state.timerIds.push(id);
+      return id;
+    }
+
+    function clearAllTimers() {
+      state.timerIds.forEach(id => clearTimeout(id));
+      state.timerIds = [];
+    }
+
+    function abortRun() {
+      if (state.abortController) {
+        state.abortController.abort();
+        state.abortController = null;
+      }
+      clearAllTimers();
+      state.isRunning = false;
+    }
+
+    /* ============================================================
+       DynamicEventRouter — keyword detection and scenario building
+       ============================================================ */
+    const dynamicRouter = {
+      FB_KEYWORDS: ['restaurant', 'empty', 'promo', 'food', 'wednesday', 'occupancy'],
+      MAINT_KEYWORDS: ['broken', 'ac', 'hvac', 'leak', 'maintenance', 'complain', 'fix'],
+      ALL_AGENTS: [
+        { id: 'Front_Office_Agent', label: 'Front Office Agent', color: 'dept-green' },
+        { id: 'Housekeeping_Agent', label: 'Housekeeping Agent', color: 'dept-green' },
+        { id: 'Food_Beverage_Agent', label: 'Food & Beverage Agent', color: 'dept-green' },
+        { id: 'Sales_Market_Agent', label: 'Sales/Market Agent', color: 'dept-green' },
+        { id: 'Finance_Agent', label: 'Finance Agent', color: 'dept-green' },
+        { id: 'Risk_Security_Agent', label: 'Risk/Security Agent', color: 'dept-amber' },
+        { id: 'Maintenance_Agent', label: 'Maintenance Agent', color: 'dept-amber' },
+        { id: 'HR_Agent', label: 'HR Agent', color: 'dept-green' }
+      ],
+
+      detect(text) {
+        const t = text.toLowerCase();
+        if (this.FB_KEYWORDS.some(k => t.includes(k))) return 'fb';
+        if (this.MAINT_KEYWORDS.some(k => t.includes(k))) return 'maintenance';
+        return 'custom';
+      },
+
+      line(prefix, text, agent, type = 'default', delay = 500) {
+        return { prefix, text, agent, type, delay };
+      },
+
+      delegate(agentName, taskLabel) {
+        return this.line('[HAIKU_MODERATOR]', ` → Delegating to ${agentName}: ${taskLabel}`, 'haiku', 'delegation', 350);
+      },
+
+      completionLine() {
+        return this.line('[INSTIGATOR]', ' Completed response returned to user.', 'instigator', 'default', 600);
+      },
+
+      pickRandomAgents(count = 3) {
+        const pool = [...this.ALL_AGENTS];
+        const selected = [];
+        while (selected.length < count && pool.length) {
+          const idx = Math.floor(Math.random() * pool.length);
+          selected.push(pool.splice(idx, 1)[0]);
+        }
+        return selected;
+      },
+
+      buildFbScenario() {
+        const terminalLines = [
+          this.line('[SYSTEM INGEST]', ' User query processed by Sonnet/Opus Instigator.', 'system', 'system-ingest', 400),
+          this.line('[INSTIGATOR]', ' Core intent identified: Cross-functional F&B revenue push.', 'instigator', 'default', 500),
+          this.line('[INSTIGATOR]', ' Spawning Haiku_Moderator_Alpha to manage execution hub.', 'instigator', 'default', 600),
+          this.delegate('Food_Beverage_Agent', 'occupancy metrics'),
+          this.line('[FUNCTION CALL]', ' Food_Beverage_Agent.get_occupancy_metrics()', 'dept-green', 'function-call', 650),
+          this.line('[DATA]', ' Food_Beverage_Agent: "Restaurant covers down 40%."', 'dept-green', 'data-return', 500),
+          this.delegate('Front_Office_Agent', 'in-house manifest'),
+          this.line('[FUNCTION CALL]', ' Front_Office_Agent.get_in_house_manifest()', 'dept-green', 'function-call', 650),
+          this.line('[DATA]', ' Front_Office_Agent: "14 high-tier VIP guests currently on property."', 'dept-green', 'data-return', 500),
+          this.line('[SECURITY CHECK]', ' Haiku_Moderator routing data through compliance pipeline...', 'haiku', 'security-check', 700),
+          this.delegate('Risk_Security_Agent', 'PII masking'),
+          this.line('[FUNCTION CALL]', ' Risk_Security_Agent.mask_guest_pii(data=manifest)', 'dept-amber', 'function-call', 650),
+          this.line('[DATA]', ' Risk_Security_Agent: "PII sanitized. 14 secure hashes generated."', 'dept-amber', 'data-return', 500),
+          this.delegate('Finance_Agent', 'discount clearance'),
+          this.line('[FUNCTION CALL]', ' Finance_Agent.request_discount_clearance(max=20%)', 'dept-green', 'function-call', 600),
+          this.line('[DATA]', ' Finance_Agent: "Approved. Cost metrics validate target threshold."', 'dept-green', 'data-return', 500),
+          this.line('[HANDOFF]', ' Transferring secure context block to Sales & Marketing...', 'dept-green', 'handoff', 500),
+          this.delegate('Sales_Market_Agent', 'flash campaign deployment'),
+          this.line('[FUNCTION CALL]', ' Sales_Market_Agent.deploy_flash_campaign(target=hashes, promo="20%")', 'dept-green', 'function-call', 700),
+          this.line('[DATA]', ' Sales_Market_Agent: "Flash push notification compiled and armed."', 'dept-green', 'data-return', 450),
+          this.line('[INSTIGATOR]', ' All agent loops closed successfully. Pushing execution to POS.', 'instigator', 'default', 600),
+          this.completionLine()
+        ];
+
+        return {
+          path: 'fb',
+          subtitle: 'F&B Closed Loop — POS integration',
+          engineeredPrompt: `<system>
+You are an Enterprise Marketing Orchestrator for a luxury hotel. Your goal is to drive immediate foot traffic to the on-site restaurant using highly targeted, compliant campaigns.
+</system>
+<context>
+Current Time: Wednesday, 5:00 PM.
+Problem: Restaurant occupancy is down 40%.
+Parameters: Maximum discount 20%, target current in-house hotel guests exclusively.
+</context>
+<instructions>
+1. Query Food_Beverage_Agent for occupancy metrics and revenue thresholds.
+2. Query Front_Office_Agent for in-house VIP manifest without dinner reservations.
+3. Route guest data through Risk_Security_Agent for PII masking.
+4. Obtain Finance_Agent discount clearance (max 20%).
+5. Deploy Sales_Market_Agent flash campaign to sanitized guest hashes.
+</instructions>
+<output_format>
+Return a valid JSON payload containing the targeted guest hashes and the exact ad copy.
+</output_format>`,
+          jsonPayload: `{
+  "campaign_id": "FB_FLASH_WED_1700",
+  "target_guests": [
+    { "hash": "HASH_8832X", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_9912A", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_7741B", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_6623C", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_5514D", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_4405E", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_3396F", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_2287G", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_1178H", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_0069I", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_9950J", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_8841K", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_7732L", "room": "****", "tier": "VIP" },
+    { "hash": "HASH_6623M", "room": "****", "tier": "VIP" }
+  ],
+  "ad_copy": "Flash Offer: Show this notification for 20% off your entire check at the F&B Lounge tonight. Valid until 7:30 PM.",
+  "discount_pct": 20,
+  "valid_until": "19:30",
+  "notifications_sent": 14,
+  "status": "live"
+}`,
+          terminalLines,
+          pos: {
+            status: 'F&B Promotion Live — POS Updated.',
+            field1Label: 'Target:',
+            target: '14 Secure Hashes (Push Notifications Armed)',
+            field2Label: 'Ad Copy:',
+            adCopy: '"Flash Offer: Show this notification for 20% off your entire check at the F&B Lounge tonight. Valid until 7:30 PM."',
+            roiLabel: 'Projected ROI:',
+            roi: '+$1,200 Revenue | +25% Cover Increase'
+          }
+        };
+      },
+
+      buildMaintenanceScenario() {
+        const terminalLines = [
+          this.line('[SYSTEM INGEST]', ' User query processed by Sonnet/Opus Instigator.', 'system', 'system-ingest', 400),
+          this.line('[INSTIGATOR]', ' Core intent identified: Engineering asset maintenance & guest recovery.', 'instigator', 'default', 500),
+          this.line('[INSTIGATOR]', ' Spawning Haiku_Moderator_Beta to manage execution hub.', 'instigator', 'default', 600),
+          this.delegate('Maintenance_Agent', 'work order logging'),
+          this.line('[FUNCTION CALL]', ' Maintenance_Agent.log_work_order(type="HVAC", priority="High")', 'dept-amber', 'function-call', 650),
+          this.line('[DATA]', ' Maintenance_Agent: "Work Order #4992 logged. Dispatching crew to Room 402."', 'dept-amber', 'data-return', 500),
+          this.delegate('Housekeeping_Agent', 'turnaround schedule'),
+          this.line('[FUNCTION CALL]', ' Housekeeping_Agent.check_turnaround_schedule()', 'dept-green', 'function-call', 650),
+          this.line('[DATA]', ' Housekeeping_Agent: "Staff adjusted to assist with room clean post-repair."', 'dept-green', 'data-return', 500),
+          this.line('[SECURITY CHECK]', ' Haiku_Moderator routing data through compliance pipeline...', 'haiku', 'security-check', 700),
+          this.delegate('Risk_Security_Agent', 'guest PII masking'),
+          this.line('[FUNCTION CALL]', ' Risk_Security_Agent.mask_guest_pii(room=402)', 'dept-amber', 'function-call', 650),
+          this.line('[DATA]', ' Risk_Security_Agent: "PII sanitized. Guest profile mapped to HASH_772A."', 'dept-amber', 'data-return', 500),
+          this.delegate('Front_Office_Agent', 'loyalty tier lookup'),
+          this.line('[FUNCTION CALL]', ' Front_Office_Agent.get_loyalty_tier(hash=HASH_772A)', 'dept-green', 'function-call', 600),
+          this.line('[DATA]', ' Front_Office_Agent: "Guest is Platinum Lifetime Tier."', 'dept-green', 'data-return', 500),
+          this.delegate('Finance_Agent', 'compensation allowance'),
+          this.line('[FUNCTION CALL]', ' Finance_Agent.request_compensation_allowance(tier="Platinum")', 'dept-green', 'function-call', 600),
+          this.line('[DATA]', ' Finance_Agent: "Approved. Up to $150 folio credit or alternative suite routing."', 'dept-green', 'data-return', 500),
+          this.line('[HANDOFF]', ' Transferring secure recovery package to Front Desk...', 'dept-green', 'handoff', 500),
+          this.line('[INSTIGATOR]', ' Engineering and finance workflows reconciled. Alerting staff dashboard.', 'instigator', 'default', 600),
+          this.completionLine()
+        ];
+
+        return {
+          path: 'maintenance',
+          subtitle: 'Engineering & Guest Recovery — Work Order + Folio Credit',
+          engineeredPrompt: `<system>
+You are an Enterprise Guest Recovery Orchestrator for a luxury hotel. Your goal is to coordinate engineering maintenance workflows with compliant guest compensation and front desk recovery.
+</system>
+<context>
+Problem: HVAC failure reported in Room 402 with active guest complaint.
+Parameters: High-priority work order, PII masking required, Platinum-tier compensation rules apply.
+</context>
+<instructions>
+1. Log Maintenance_Agent work order for HVAC repair in Room 402.
+2. Adjust Housekeeping_Agent turnaround schedule for post-repair room prep.
+3. Route guest identity through Risk_Security_Agent for PII sanitization.
+4. Query Front_Office_Agent for loyalty tier using secure hash.
+5. Request Finance_Agent compensation allowance and deliver recovery package to Front Desk.
+</instructions>
+<output_format>
+Return a valid JSON payload containing work order ID, guest hash, compensation amount, and recovery status.
+</output_format>`,
+          jsonPayload: `{
+  "work_order_id": "WO-4992",
+  "room": "402",
+  "issue_type": "HVAC",
+  "priority": "High",
+  "guest_hash": "HASH_772A",
+  "loyalty_tier": "Platinum Lifetime",
+  "folio_credit_usd": 150,
+  "recovery_status": "active",
+  "staff_dashboard_alert": true
+}`,
+          terminalLines,
+          pos: {
+            status: 'Work Order #4992 Created. Guest Recovery Active.',
+            field1Label: 'Work Order:',
+            target: 'WO-4992 — HVAC crew dispatched to Room 402',
+            field2Label: 'Folio Credit:',
+            adCopy: '$150 Folio Credit Added — HASH_772A (Platinum Lifetime Tier)',
+            roiLabel: 'Recovery:',
+            roi: 'Engineering + Finance workflows reconciled | Staff dashboard alerted'
+          }
+        };
+      },
+
+      buildCustomScenario(text) {
+        const agents = this.pickRandomAgents(3);
+        const agentNames = agents.map(a => a.id).join(', ');
+        const truncatedInput = text.length > 120 ? text.slice(0, 117) + '...' : text;
+
+        const dynamicCalls = agents.flatMap((agent, i) => [
+          this.delegate(agent.id, `custom task ${i + 1}`),
+          this.line('[FUNCTION CALL]', ` ${agent.id}.process_custom_request(query=ingest)`, agent.color, 'function-call', 600),
+          this.line('[DATA]', ` ${agent.id}: "Context synced. Operational parameters aligned."`, agent.color, 'data-return', 450)
+        ]);
+
+        const terminalLines = [
+          this.line('[SYSTEM INGEST]', ' Custom prompt received by Instigator.', 'system', 'system-ingest', 400),
+          this.line('[INSTIGATOR]', ' Dynamic operational parameters detected.', 'instigator', 'default', 500),
+          this.line('[INSTIGATOR]', ' Spawning Haiku_Moderator to manage custom sub-agent mesh.', 'instigator', 'default', 600),
+          this.line('[HANDOFF]', ' Initiating multi-agent parallel data sync...', 'dept-green', 'handoff', 500),
+          ...dynamicCalls,
+          this.line('[SECURITY CHECK]', ' Risk_Security_Agent applied global compliance filter.', 'dept-amber', 'security-check', 650),
+          this.line('[INSTIGATOR]', ' Custom multi-agent alignment complete.', 'instigator', 'default', 600),
+          this.completionLine()
+        ];
+
+        return {
+          path: 'custom',
+          subtitle: 'Custom Multi-Agent Fallback — Adaptive cross-functional team',
+          engineeredPrompt: `<system>
+You are an Enterprise Operations Orchestrator for a luxury hotel. Your goal is to dynamically assemble cross-functional agent teams for non-standard operational requests.
+</system>
+<context>
+User Input: "${truncatedInput.replace(/"/g, '\\"')}"
+Selected Agents: ${agentNames}
+Parameters: Adaptive routing, parallel data sync, global compliance filter required.
+</context>
+<instructions>
+1. Spawn Haiku_Moderator to coordinate custom sub-agent mesh.
+2. Delegate parallel tasks to ${agents[0].id}, ${agents[1].id}, and ${agents[2].id}.
+3. Apply Risk_Security_Agent global compliance filter across all agent outputs.
+4. Return consolidated alignment package to the Instigator for user delivery.
+</instructions>
+<output_format>
+Return a valid JSON payload listing selected agents, sync status, and compliance confirmation.
+</output_format>`,
+          jsonPayload: `{
+  "routing_path": "custom_fallback",
+  "selected_agents": [
+    "${agents[0].id}",
+    "${agents[1].id}",
+    "${agents[2].id}"
+  ],
+  "user_query": "${truncatedInput.replace(/"/g, '\\"')}",
+  "compliance_filter": "Risk_Security_Agent — global filter applied",
+  "alignment_status": "complete"
+}`,
+          terminalLines,
+          pos: {
+            status: 'Custom Multi-Agent Alignment Complete.',
+            field1Label: 'Team:',
+            target: agents.map(a => a.label).join(' + '),
+            field2Label: 'Query:',
+            adCopy: `"${truncatedInput}"`,
+            roiLabel: 'Status:',
+            roi: 'Adaptive cross-functional team formed | Compliance filter passed'
+          }
+        };
+      },
+
+      buildScenario(text) {
+        const path = this.detect(text);
+        state.activePath = path;
+        if (path === 'fb') return this.buildFbScenario();
+        if (path === 'maintenance') return this.buildMaintenanceScenario();
+        return this.buildCustomScenario(text);
+      },
+
+      run() {
+        const text = promptEngine.elements.rawInput.value.trim();
+        if (!text || state.isRunning) return;
+        state.currentScenario = this.buildScenario(text);
+        promptEngine.generate();
+      }
+    };
+
+    /* ============================================================
+       promptEngine — XML generation, loading, tooltip rendering
+       ============================================================ */
+    const promptEngine = {
+      elements: {},
+
+      init() {
+        this.elements = {
+          rawInput: document.getElementById('raw-input'),
+          generateBtn: document.getElementById('generate-btn'),
+          generateBtnText: document.getElementById('generate-btn-text'),
+          generateSpinner: document.getElementById('generate-spinner'),
+          xmlOutput: document.getElementById('xml-output'),
+          xmlBlock: document.getElementById('xml-block')
+        };
+
+        this.elements.rawInput.value = state.defaultInput;
+        this.elements.generateBtn.addEventListener('click', () => {
+          externalIntegration.clearIndicators();
+          if (state.liveMode) {
+            liveMode.run();
+          } else {
+            dynamicRouter.run();
+          }
+        });
+      },
+
+      renderXmlWithTooltips(xml) {
+        const tags = ['system', 'context', 'instructions', 'output_format'];
+        let html = xml;
+        tags.forEach(tag => {
+          const openRegex = new RegExp(`(&lt;${tag}&gt;|<${tag}>)`, 'g');
+          const closeRegex = new RegExp(`(&lt;/${tag}&gt;|</${tag}>)`, 'g');
+          const tooltip = state.tagTooltips[tag];
+          html = html.replace(openRegex, `<span class="tooltip-tag">&lt;${tag}&gt;<span class="tooltip-text">${tooltip}</span></span>`);
+          html = html.replace(closeRegex, `<span class="tooltip-tag">&lt;/${tag}&gt;<span class="tooltip-text">${tooltip}</span></span>`);
+        });
+        return html;
+      },
+
+      generate() {
+        if (state.isRunning || !state.currentScenario) return;
+
+        abortRun();
+        state.isRunning = true;
+        state.abortController = new AbortController();
+        const signal = state.abortController.signal;
+
+        output.reset();
+        terminal.reset();
+
+        const scenario = getScenario();
+        const outputSubtitle = document.getElementById('output-subtitle');
+        if (outputSubtitle) outputSubtitle.textContent = scenario.subtitle;
+
+        const externalBtn = document.getElementById('external-btn');
+        this.elements.generateBtn.disabled = true;
+        if (externalBtn) externalBtn.disabled = true;
+        this.elements.generateBtnText.textContent = 'Refactoring...';
+        this.elements.generateSpinner.classList.remove('hidden');
+        this.elements.xmlOutput.classList.add('hidden');
+        this.elements.xmlOutput.classList.remove('opacity-100');
+        this.elements.xmlOutput.classList.add('opacity-0');
+
+        addTimer(setTimeout(() => {
+          if (signal.aborted) return;
+
+          const escaped = scenario.engineeredPrompt
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+          this.elements.xmlBlock.innerHTML = this.renderXmlWithTooltips(escaped);
+          this.elements.xmlOutput.classList.remove('hidden');
+          requestAnimationFrame(() => {
+            this.elements.xmlOutput.classList.remove('opacity-0');
+            this.elements.xmlOutput.classList.add('opacity-100');
+          });
+
+          this.elements.generateBtn.disabled = false;
+          if (externalBtn) externalBtn.disabled = false;
+          this.elements.generateBtnText.textContent = 'Generate Optimized Prompt';
+          this.elements.generateSpinner.classList.add('hidden');
+
+          terminal.start(signal);
+        }, 1200));
+      }
+    };
+
+    /* ============================================================
+       terminal — sequential line reveal with agent/type styling
+       ============================================================ */
+    const AGENT_CLASSES = {
+      instigator: 'agent-instigator',
+      haiku:      'agent-haiku',
+      'dept-green': 'agent-dept-green',
+      'dept-amber': 'agent-dept-amber',
+      system:     'agent-system'
+    };
+
+    const TYPE_CLASSES = {
+      'system-ingest':   'log-system-ingest',
+      'handoff':         'log-handoff',
+      'function-call':   'log-function-call',
+      'data-return':     'log-data-return',
+      'security-check':  'log-security-check',
+      'delegation':      'log-delegation',
+      'halt':            'log-halt',
+      'default':         ''
+    };
+
+    function buildTerminalLine(line) {
+      const agentClass = AGENT_CLASSES[line.agent] || 'agent-system';
+      const typeClass  = TYPE_CLASSES[line.type]   || '';
+      const prefixBold = ['system-ingest', 'handoff', 'security-check'].includes(line.type);
+
+      let textHtml;
+      if (line.type === 'function-call') {
+        textHtml = `<span class="log-function-call-text">${line.text}</span>`;
+      } else if (line.type === 'halt') {
+        textHtml = line.text.replace('HALT.', '<span class="halt-keyword">HALT.</span>');
+      } else {
+        textHtml = line.text;
+      }
+
+      const el = document.createElement('div');
+      el.className = ['terminal-line', agentClass, typeClass].filter(Boolean).join(' ');
+      el.innerHTML = `<span class="terminal-prefix${prefixBold ? ' font-bold' : ' font-semibold'}">${line.prefix}</span>${textHtml}`;
+      return el;
+    }
+
+    const terminal = {
+      elements: {},
+
+      init() {
+        this.elements = {
+          content: document.getElementById('terminal-content'),
+          container: document.getElementById('terminal'),
+          status: document.getElementById('terminal-status')
+        };
+      },
+
+      start(signal) {
+        this.elements.content.innerHTML = '';
+        this.elements.status.textContent = 'Orchestration in progress...';
+
+        const lines = getScenario().terminalLines;
+        let index = 0;
+
+        const typeNext = () => {
+          if (signal.aborted || index >= lines.length) return;
+
+          const line = lines[index];
+          const el = buildTerminalLine(line);
+          this.elements.content.appendChild(el);
+
+          requestAnimationFrame(() => el.classList.add('visible'));
+          this.elements.container.scrollTop = this.elements.container.scrollHeight;
+
+          index++;
+          const isLastLine = index >= lines.length;
+          const isCompletionLine = line.prefix === '[INSTIGATOR]' && line.text.includes('Completed response returned to user');
+
+          if (isLastLine) {
+            addTimer(setTimeout(() => {
+              if (signal.aborted) return;
+              this.elements.status.textContent = 'Orchestration complete.';
+              this.elements.container.classList.remove('cursor-blink');
+              output.show(signal);
+            }, isCompletionLine ? (line.delay ?? 600) : 600));
+            return;
+          }
+
+          addTimer(setTimeout(typeNext, line.delay ?? 500));
+        };
+
+        this.elements.container.classList.add('cursor-blink');
+        typeNext();
+      },
+
+      reset() {
+        this.elements.content.innerHTML = '';
+        this.elements.status.textContent = 'Awaiting prompt generation...';
+        this.elements.container.classList.add('cursor-blink');
+      }
+    };
+
+    /* ============================================================
+       output — fade-in POS card with campaign results
+       ============================================================ */
+    const output = {
+      elements: {},
+
+      init() {
+        this.elements = {
+          posCard: document.getElementById('pos-card'),
+          posPlaceholder: document.getElementById('pos-placeholder'),
+          jsonPayload: document.getElementById('json-payload'),
+          posTitle: document.getElementById('pos-title'),
+          posField1Label: document.getElementById('pos-field1-label'),
+          posField1Value: document.getElementById('pos-field1-value'),
+          posField2Label: document.getElementById('pos-field2-label'),
+          posField2Value: document.getElementById('pos-field2-value'),
+          posRoiLabel: document.getElementById('pos-roi-label'),
+          posRoiValue: document.getElementById('pos-roi-value'),
+          outputSubtitle: document.getElementById('output-subtitle')
+        };
+      },
+
+      show(signal) {
+        if (signal.aborted) return;
+
+        const scenario = getScenario();
+        const pos = scenario.pos;
+        this.elements.posTitle.textContent = pos.status;
+        this.elements.posField1Label.textContent = pos.field1Label;
+        this.elements.posField1Value.textContent = pos.target;
+        this.elements.posField2Label.textContent = pos.field2Label;
+        this.elements.posField2Value.textContent = pos.adCopy;
+        this.elements.posRoiLabel.textContent = pos.roiLabel;
+        this.elements.posRoiValue.textContent = pos.roi;
+        this.elements.jsonPayload.textContent = scenario.jsonPayload;
+
+        this.elements.posPlaceholder.classList.add('hidden');
+        this.elements.posCard.classList.remove('hidden');
+        requestAnimationFrame(() => {
+          this.elements.posCard.classList.remove('opacity-0');
+          this.elements.posCard.classList.add('opacity-100');
+        });
+
+        state.isRunning = false;
+      },
+
+      reset() {
+        this.elements.posCard.classList.add('hidden', 'opacity-0');
+        this.elements.posCard.classList.remove('opacity-100');
+        this.elements.posPlaceholder.classList.remove('hidden');
+      }
+    };
+
+    /* ============================================================
+       reset — full cycle reset with timeout cancellation
+       ============================================================ */
+    const resetModule = {
+      init() {
+        document.getElementById('reset-btn').addEventListener('click', () => this.resetAll());
+      },
+
+      resetAll() {
+        abortRun();
+        state.activePath = null;
+        state.currentScenario = null;
+        externalIntegration.clearIndicators();
+
+        promptEngine.elements.rawInput.value = state.defaultInput;
+        const externalBtn = document.getElementById('external-btn');
+        promptEngine.elements.generateBtn.disabled = false;
+        if (externalBtn) externalBtn.disabled = false;
+        promptEngine.elements.generateBtnText.textContent = 'Generate Optimized Prompt';
+        promptEngine.elements.generateSpinner.classList.add('hidden');
+        promptEngine.elements.xmlOutput.classList.add('hidden', 'opacity-0');
+        promptEngine.elements.xmlOutput.classList.remove('opacity-100');
+        promptEngine.elements.xmlBlock.innerHTML = '';
+
+        if (output.elements.outputSubtitle) {
+          output.elements.outputSubtitle.textContent = 'Awaiting orchestration path...';
+        }
+
+        terminal.reset();
+        output.reset();
+      }
+    };
+
+    /* ============================================================
+       externalIntegration — CoWork agent event simulation
+       ============================================================ */
+    const externalIntegration = {
+      elements: {},
+      toastTimer: null,
+
+      init() {
+        this.elements = {
+          externalBtn: document.getElementById('external-btn'),
+          externalBadge: document.getElementById('external-badge'),
+          externalToast: document.getElementById('external-toast')
+        };
+        this.elements.externalBtn.addEventListener('click', () => this.simulate());
+      },
+
+      showToast() {
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.elements.externalToast.classList.add('show');
+        this.toastTimer = setTimeout(() => {
+          this.elements.externalToast.classList.remove('show');
+          this.toastTimer = null;
+        }, 3000);
+      },
+
+      showBadge() {
+        this.elements.externalBadge.classList.remove('hidden');
+      },
+
+      clearIndicators() {
+        this.elements.externalBadge.classList.add('hidden');
+        this.elements.externalToast.classList.remove('show');
+        if (this.toastTimer) {
+          clearTimeout(this.toastTimer);
+          this.toastTimer = null;
+        }
+      },
+
+      simulate() {
+        if (state.isRunning) return;
+
+        promptEngine.elements.rawInput.value = state.coworkInput;
+        this.showToast();
+        this.showBadge();
+        if (state.liveMode) {
+          liveMode.run();
+        } else {
+          dynamicRouter.run();
+        }
+      }
+    };
+
+    /* ============================================================
+       liveMode — OpenRouter / DeepSeek V4 Flash orchestration
+       ============================================================ */
+    const liveMode = {
+      BACKEND_URL: 'http://localhost:8000',
+
+      // Map backend agent names → CSS color classes
+      AGENT_COLORS: {
+        Food_Beverage_Agent:   'dept-green',
+        Front_Office_Agent:    'dept-green',
+        Sales_Market_Agent:    'dept-green',
+        Risk_Security_Agent:   'dept-amber',
+        Maintenance_Agent:     'dept-amber',
+        Hub_Monitor:           'haiku',
+      },
+
+      async run() {
+        const text = promptEngine.elements.rawInput.value.trim();
+        if (!text || state.isRunning) return;
+
+        abortRun();
+        state.isRunning = true;
+        state.abortController = new AbortController();
+        const signal = state.abortController.signal;
+
+        // Seed a minimal currentScenario so output.show() has a target to read
+        state.currentScenario = {
+          subtitle: 'Live Orchestration — DeepSeek V4 Flash',
+          pos: { status: '', field1Label: 'Status:', target: '', field2Label: 'Output:', adCopy: '', roiLabel: 'Result:', roi: '' },
+          jsonPayload: ''
+        };
+
+        output.reset();
+        terminal.reset();
+
+        const outputSubtitle = document.getElementById('output-subtitle');
+        if (outputSubtitle) outputSubtitle.textContent = 'Live Orchestration — DeepSeek V4 Flash';
+
+        const externalBtn = document.getElementById('external-btn');
+        promptEngine.elements.generateBtn.disabled = true;
+        if (externalBtn) externalBtn.disabled = true;
+        promptEngine.elements.generateBtnText.textContent = 'Refactoring...';
+        promptEngine.elements.generateSpinner.classList.remove('hidden');
+        promptEngine.elements.xmlOutput.classList.add('hidden', 'opacity-0');
+        promptEngine.elements.xmlOutput.classList.remove('opacity-100');
+        promptEngine.elements.xmlBlock.innerHTML = '';
+
+        try {
+          /* ---- Step 1: Generate XML prompt via /refine-prompt ---- */
+          const xmlResponse = await fetch(`${this.BACKEND_URL}/refine-prompt`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ input: text }),
+            signal,
+          });
+
+          if (!xmlResponse.ok) throw new Error(`Backend /refine-prompt returned HTTP ${xmlResponse.status}`);
+
+          const { xml } = await xmlResponse.json();
+          if (signal.aborted) return;
+
+          // Render XML with tooltips exactly as the demo mode does
+          const escaped = xml
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          promptEngine.elements.xmlBlock.innerHTML = promptEngine.renderXmlWithTooltips(escaped);
+          promptEngine.elements.xmlOutput.classList.remove('hidden');
+          requestAnimationFrame(() => {
+            promptEngine.elements.xmlOutput.classList.remove('opacity-0');
+            promptEngine.elements.xmlOutput.classList.add('opacity-100');
+          });
+
+          // Re-enable button — orchestration continues in the background via SSE
+          promptEngine.elements.generateBtn.disabled = false;
+          if (externalBtn) externalBtn.disabled = false;
+          promptEngine.elements.generateBtnText.textContent = 'Generate Optimized Prompt';
+          promptEngine.elements.generateSpinner.classList.add('hidden');
+
+          /* ---- Step 2: Stream orchestration via /orchestrate ---- */
+          terminal.elements.content.innerHTML = '';
+          terminal.elements.status.textContent = 'Live orchestration in progress...';
+          terminal.elements.container.classList.add('cursor-blink');
+
+          // System ingest line to open the terminal (mirrors demo mode feel)
+          this._appendLine({
+            prefix: '[SYSTEM INGEST]',
+            text: ' User query processed by Sonnet/Opus Instigator.',
+            agent: 'system',
+            type: 'system-ingest',
+          });
+
+          await this._streamOrchestration(text, xml, signal);
+
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+          this._appendLine({
+            prefix: '[ERROR]',
+            text: ` Live Mode unavailable: ${err.message}. Is the server running at ${this.BACKEND_URL}?`,
+            agent: 'dept-amber',
+            type: 'security-check',
+          });
+          terminal.elements.status.textContent = 'Connection error — check server.';
+          terminal.elements.container.classList.remove('cursor-blink');
+
+          promptEngine.elements.generateBtn.disabled = false;
+          if (document.getElementById('external-btn'))
+            document.getElementById('external-btn').disabled = false;
+          promptEngine.elements.generateBtnText.textContent = 'Generate Optimized Prompt';
+          promptEngine.elements.generateSpinner.classList.add('hidden');
+          state.isRunning = false;
+        }
+      },
+
+      async _streamOrchestration(input, xml, signal) {
+        const response = await fetch(`${this.BACKEND_URL}/orchestrate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ input, engineered_xml: xml }),
+          signal,
+        });
+
+        if (!response.ok) throw new Error(`Backend /orchestrate returned HTTP ${response.status}`);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || signal.aborted) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // hold back the potentially incomplete last chunk
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            try {
+              const event = JSON.parse(line.slice(6));
+              this._handleEvent(event, signal);
+            } catch (_) { /* ignore malformed chunks */ }
+          }
+        }
+      },
+
+      _handleEvent(event, signal) {
+        if (signal.aborted) return;
+
+        if (event.type === 'complete') {
+          // Populate state.currentScenario so output.show() renders live data
+          state.currentScenario.pos = event.pos;
+          state.currentScenario.jsonPayload = event.json_payload;
+
+          terminal.elements.status.textContent = 'Orchestration complete.';
+          terminal.elements.container.classList.remove('cursor-blink');
+
+          this._appendLine({
+            prefix: '[INSTIGATOR]',
+            text: ' Completed response returned to user.',
+            agent: 'instigator',
+            type: 'default',
+          });
+
+          setTimeout(() => {
+            if (!signal.aborted) output.show(signal);
+          }, 600);
+          return;
+        }
+
+        if (event.type === 'error') {
+          this._appendLine({
+            prefix: '[ERROR]',
+            text: ` ${event.message}`,
+            agent: 'dept-amber',
+            type: 'security-check',
+          });
+          return;
+        }
+
+        if (event.type === 'message') {
+          this._appendLine({
+            prefix: '[HAIKU_MODERATOR]',
+            text: ` ${event.content}`,
+            agent: 'haiku',
+            type: 'delegation',
+          });
+          return;
+        }
+
+        const agentColor = this.AGENT_COLORS[event.agent] || 'haiku';
+
+        if (event.type === 'tool_call') {
+          // Add delegation line before the actual function call (mirrors demo pattern)
+          this._appendLine({
+            prefix: '[HAIKU_MODERATOR]',
+            text: ` → Delegating to ${event.agent}: ${event.name}`,
+            agent: 'haiku',
+            type: 'delegation',
+          });
+
+          const argsStr = Object.entries(event.args || {})
+            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+            .join(', ');
+          this._appendLine({
+            prefix: '[FUNCTION CALL]',
+            text: ` ${event.agent}.${event.name}(${argsStr})`,
+            agent: agentColor,
+            type: 'function-call',
+          });
+          return;
+        }
+
+        if (event.type === 'tool_result') {
+          this._appendLine({
+            prefix: '[DATA]',
+            text: ` ${event.agent}: "${this._summarise(event.name, event.result || {})}"`,
+            agent: agentColor,
+            type: 'data-return',
+          });
+
+          // Insert a SECURITY CHECK line after Risk_Security_Agent results
+          if (event.agent === 'Risk_Security_Agent') {
+            this._appendLine({
+              prefix: '[SECURITY CHECK]',
+              text: ' Haiku_Moderator routing data through compliance pipeline...',
+              agent: 'haiku',
+              type: 'security-check',
+            });
+          }
+        }
+      },
+
+      _appendLine(lineObj) {
+        const el = buildTerminalLine(lineObj);
+        terminal.elements.content.appendChild(el);
+        requestAnimationFrame(() => el.classList.add('visible'));
+        terminal.elements.container.scrollTop = terminal.elements.container.scrollHeight;
+      },
+
+      _summarise(toolName, result) {
+        const fns = {
+          get_restaurant_metrics:   () => `Restaurant at ${Math.round((result.occupancy_rate || 0.13) * 100)}% capacity. ${result.empty_tables ?? 26} tables empty.`,
+          get_in_house_guests:      () => `${result.vip_guests ?? 14} VIP guests on property without dinner reservations.`,
+          anonymize_pii:            () => `PII sanitized. ${result.records_processed ?? 14} secure hashes generated. Audit: ${result.audit_log_id || 'logged'}.`,
+          compliance_check:         () => `${result.status || 'APPROVED'}. Framework: ${result.compliance_framework || 'ISO-27001'}.`,
+          generate_flash_promo:     () => `Campaign "${result.campaign_id}" armed. Status: ${result.status || 'ready'}.`,
+          update_pos_system:        () => `POS updated. ${result.guests_notified ?? 14} push notifications sent. Status: ${result.status}.`,
+          get_maintenance_requests: () => `${result.high_priority_count ?? 1} high-priority request(s) found.`,
+          create_work_order:        () => `Work Order ${result.work_order_id} dispatched. ETA: ${result.eta_minutes ?? 20} min.`,
+          post_folio_credit:        () => `$${result.credit_amount_usd ?? 150} folio credit applied. TX: ${result.folio_transaction_id}.`,
+          notify_guest:             () => `Notification delivered via ${result.channel || 'push'}. Status: ${result.delivery_status}.`,
+        };
+        try {
+          return (fns[toolName] && fns[toolName]()) || JSON.stringify(result).slice(0, 80);
+        } catch (_) {
+          return JSON.stringify(result).slice(0, 80);
+        }
+      },
+    };
+
+    /* ============================================================
+       modeToggle — Demo / Live switch
+       ============================================================ */
+    const modeToggle = {
+      init() {
+        const demoBtn = document.getElementById('mode-demo');
+        const liveBtn = document.getElementById('mode-live');
+        const liveDot = document.getElementById('live-dot');
+        const badge   = document.getElementById('footer-model-badge');
+
+        demoBtn.addEventListener('click', () => {
+          if (state.isRunning) return;
+          state.liveMode = false;
+          demoBtn.classList.add('bg-slate-700', 'text-white');
+          demoBtn.classList.remove('text-slate-400');
+          liveBtn.classList.remove('bg-emerald-700', 'text-white');
+          liveBtn.classList.add('text-slate-400');
+          liveDot.classList.add('hidden');
+          if (badge) badge.textContent = 'Claude 4 Family Routing';
+        });
+
+        liveBtn.addEventListener('click', () => {
+          if (state.isRunning) return;
+          state.liveMode = true;
+          liveBtn.classList.add('bg-emerald-700', 'text-white');
+          liveBtn.classList.remove('text-slate-400');
+          demoBtn.classList.remove('bg-slate-700', 'text-white');
+          demoBtn.classList.add('text-slate-400');
+          liveDot.classList.remove('hidden');
+          if (badge) badge.textContent = 'DeepSeek V4 Flash via OpenRouter';
+        });
+      },
+    };
+
+    /* ============================================================
+       bootstrap
+       ============================================================ */
+    document.addEventListener('DOMContentLoaded', () => {
+      promptEngine.init();
+      terminal.init();
+      output.init();
+      resetModule.init();
+      externalIntegration.init();
+      modeToggle.init();
+    });
+  </script>
+</body>
+</html>
